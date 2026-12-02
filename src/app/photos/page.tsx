@@ -1,30 +1,79 @@
+import Link from "next/link";
+import { createClient } from "@/lib/supabase/server";
 import PhotoGrid from "../components/PhotoGrid";
 import PhotoUploader from "../components/PhotoUploader";
-import { SignOutButton } from "../components/SignOutButton";
+import SiteHeader from "../components/SiteHeader";
+import { setDisplayName, keepNameAnonymous } from "./actions";
 
-export default function Photos() {
+export default async function Photos({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
+  const { q = "" } = await searchParams;
+
+  const supabase = await createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  let needsChoice = false;
+
+  if (user) {
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("show_name")
+      .eq("id", user.id)
+      .maybeSingle();
+
+    needsChoice = profile?.show_name == null;
+  }
+
   return (
     <main id="top" className="min-h-screen bg-[#f7f7f5] text-[#20211e]">
       <div className="mx-auto max-w-[1440px] px-4 sm:px-7 lg:px-10">
-        <header className="flex h-[68px] items-center justify-between border-b border-black/10">
-          <a href="/photos" className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#d7f36a] text-lg font-bold text-black">
-              s
-            </span>
+        {/* <SiteHeader /> */}
 
-            <span className="text-xl font-semibold tracking-tight">
-              snapspace<span className="text-[#a1b84d]">.</span>
-            </span>
-          </a>
+        {needsChoice && (
+          <section className="mt-5 rounded-2xl border border-[#d7f36a] bg-white p-4 shadow-sm">
+            <h2 className="text-lg font-medium">
+              Do you want others to know your name?
+            </h2>
+            <p className="mt-1 text-sm text-[#77796f]">
+              If you choose to share it, your photos will show &quot;Created
+              by&quot; with the name you enter. Otherwise they&apos;ll show
+              &quot;Community member&quot;.
+            </p>
 
-          <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-[#77796f] sm:block">
-              Your space to share
-            </span>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <form action={setDisplayName} className="flex flex-wrap gap-3">
+                <input
+                  name="displayName"
+                  minLength={2}
+                  required
+                  placeholder="Your name"
+                  className="rounded-lg border p-2"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-black px-4 py-2 text-white"
+                >
+                  Yes, show my name
+                </button>
+              </form>
 
-            <SignOutButton />
-          </div>
-        </header>
+              <form action={keepNameAnonymous}>
+                <button
+                  type="submit"
+                  className="rounded-lg border px-4 py-2 hover:bg-gray-100"
+                >
+                  Keep it private
+                </button>
+              </form>
+            </div>
+          </section>
+        )}
 
         <section className="relative mt-5 flex min-h-[250px] items-end overflow-hidden rounded-2xl sm:min-h-[270px]">
           <div
@@ -62,27 +111,49 @@ export default function Photos() {
         </section>
 
         <section className="my-6 rounded-2xl border border-black/10 bg-white p-4 shadow-sm sm:p-5">
-          <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="text-xl font-medium tracking-tight">
-                Share a moment<span className="text-[#a1b84d]">.</span>
-              </h2>
+          {user ? (
+            <>
+              <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="text-xl font-medium tracking-tight">
+                    Share a moment<span className="text-[#a1b84d]">.</span>
+                  </h2>
 
-              <p className="mt-1 text-sm text-[#77796f]">
-                Add a photo to the SnapSpace community.
-              </p>
+                  <p className="mt-1 text-sm text-[#77796f]">
+                    Add a photo to the SnapSpace community.
+                  </p>
+                </div>
+
+                <span className="hidden text-xs text-[#85877c] sm:block">
+                  Your view matters.
+                </span>
+              </div>
+
+              <PhotoUploader />
+            </>
+          ) : (
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-xl font-medium tracking-tight">
+                  Want to share a moment?
+                </h2>
+                <p className="mt-1 text-sm text-[#77796f]">
+                  Sign in to upload photos and leave comments.
+                </p>
+              </div>
+
+              <Link
+                href="/signin"
+                className="inline-block rounded-lg bg-black px-4 py-2 text-center text-white hover:bg-gray-800"
+              >
+                Sign in
+              </Link>
             </div>
-
-            <span className="hidden text-xs text-[#85877c] sm:block">
-              Your view matters.
-            </span>
-          </div>
-
-          <PhotoUploader />
+          )}
         </section>
 
         <section id="gallery" className="pb-8">
-          <div className="mb-4 flex items-end justify-between gap-3">
+          <div className="mb-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-[#85877c]">
                 A window into other worlds
@@ -94,15 +165,32 @@ export default function Photos() {
               </h2>
             </div>
 
-            <a
-              href="#top"
-              className="shrink-0 text-xs font-medium text-[#55574f] underline decoration-black/20 underline-offset-4 hover:text-black"
-            >
-              Back to top ↑
-            </a>
+            <form action="/photos" method="get" className="flex gap-2">
+              <input
+                name="q"
+                type="search"
+                defaultValue={q}
+                placeholder="Search by title or file name"
+                className="w-full rounded-lg border border-gray-300 bg-white p-2 text-sm sm:w-72"
+              />
+              <button
+                type="submit"
+                className="rounded-lg bg-black px-4 py-2 text-sm text-white hover:bg-gray-800"
+              >
+                Search
+              </button>
+              {q && (
+                <Link
+                  href="/photos"
+                  className="rounded-lg border px-4 py-2 text-sm hover:bg-gray-100"
+                >
+                  Clear
+                </Link>
+              )}
+            </form>
           </div>
 
-          <PhotoGrid />
+          <PhotoGrid query={q} />
         </section>
 
         <footer className="flex items-center justify-between border-t border-black/10 py-4 text-xs text-[#85877c]">

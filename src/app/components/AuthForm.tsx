@@ -1,161 +1,192 @@
+
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { createClient} from "../../lib/supabase/browser";
+import { createClient } from "@/lib/supabase/browser";
 
-const AuthForm = () => {
-  const [isNewUser, setIsNewUser] = useState(false);
+export default function AuthForm() {
+  const supabase = createClient();
+
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [isSigningUp, setIsSigningUp] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const router = useRouter();
-
-  const handleSignUp = async (e: React.FormEvent) => {
+  const handleSubmit = async (
+    e: React.FormEvent<HTMLFormElement>
+  ) => {
     e.preventDefault();
-    const supabase = createClient()
+
     setErrorMessage("");
-    setIsSigningUp(false);
+    setSuccessMessage("");
+    setLoading(true);
 
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-    });
+    try {
+      if (isSignUp) {
+        const { data, error } = await supabase.auth.signUp({
+          email: email.trim(),
+          password,
+          options: {
+            data: {
+              display_name: displayName.trim(),
+            },
+          },
+        });
 
-    if (error) {
-      setErrorMessage(error.message);
-      return;
+        if (error) {
+          throw error;
+        }
+
+        if (data.session) {
+          window.location.href = "/photos";
+          return;
+        }
+
+        setSuccessMessage(
+          "Account created. Please check your email to confirm your account."
+        );
+
+        return;
+      }
+
+      const { data, error } =
+        await supabase.auth.signInWithPassword({
+          email: email.trim(),
+          password,
+        });
+
+      if (error) {
+        throw error;
+      }
+
+      if (!data.session) {
+        throw new Error(
+          "Sign-in succeeded, but no session was returned."
+        );
+      }
+
+      setSuccessMessage("Signin successful. Redirecting...");
+
+      window.location.href = "/photos";
+    } catch (error) {
+      if (error instanceof Error) {
+        setErrorMessage(error.message);
+      } else {
+        setErrorMessage("Something went wrong. Please try again.");
+      }
+    } finally {
+      setLoading(false);
     }
-
-    setIsSigningUp(true);
-  };
-
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const supabase = createClient()
-    setErrorMessage("");
-
-    const { error } = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    });
-
-    if (error) {
-      setErrorMessage(error.message);
-      return;
-    }
-
-    router.push("/photos");
-    router.refresh();
   };
 
   return (
-    <form
-      onSubmit={isNewUser ? handleSignUp : handleLogin}
-      className="space-y-5"
-    >
-      <div>
-        <label
-          htmlFor="email"
-          className="mb-2 block text-sm font-medium text-[#20211e]"
-        >
-          Email
-        </label>
+    <div className="mx-auto w-full max-w-md rounded-xl border p-6">
+      <h1 className="mb-6 text-2xl font-semibold">
+        {isSignUp ? "Create an account" : "Sign in"}
+      </h1>
 
-        <input
-          id="email"
-          type="email"
-          value={email}
-          required
-          autoComplete="email"
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@example.com"
-          className="block w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-[#20211e] placeholder:text-[#a0a096] outline-none transition focus:border-[#a1b84d] focus:ring-2 focus:ring-[#d7f36a]/50"
-        />
-      </div>
-
-      <div>
-        <label
-          htmlFor="password"
-          className="mb-2 block text-sm font-medium text-[#20211e]"
-        >
-          Password
-        </label>
-
-        <input
-          id="password"
-          type="password"
-          value={password}
-          required
-          autoComplete={isNewUser ? "new-password" : "current-password"}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Enter your password"
-          className="block w-full rounded-xl border border-black/15 bg-white px-4 py-3 text-[#20211e] placeholder:text-[#a0a096] outline-none transition focus:border-[#a1b84d] focus:ring-2 focus:ring-[#d7f36a]/50"
-        />
-      </div>
-
-      <button
-        type="submit"
-        className="flex w-full justify-center rounded-xl bg-[#20211e] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#3b3d35] focus:outline-none focus:ring-2 focus:ring-[#a1b84d] focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
-      >
-        {isNewUser ? "Create account" : "Sign in"}
-      </button>
-
-      <p className="text-center text-sm text-[#77796f]">
-        {isNewUser ? (
-          <>
-            Already have an account?{" "}
-            <button
-              type="button"
-              onClick={() => {
-                setIsNewUser(false);
-                setErrorMessage("");
-                setIsSigningUp(false);
-              }}
-              className="font-semibold text-[#697d25] transition hover:text-[#46551b] focus-visible:underline"
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {isSignUp && (
+          <div>
+            <label
+              htmlFor="displayName"
+              className="mb-1 block"
             >
-              Sign in
-            </button>
-          </>
-        ) : (
-          <>
-            Don&apos;t have an account?{" "}
-            <button
-              type="button"
-              onClick={() => {
-                setIsNewUser(true);
-                setErrorMessage("");
-                setIsSigningUp(false);
-              }}
-              className="font-semibold text-[#697d25] transition hover:text-[#46551b] focus-visible:underline"
-            >
-              Sign up
-            </button>
-          </>
+              Username
+            </label>
+
+            <input
+              id="displayName"
+              type="text"
+              value={displayName}
+              onChange={(e) =>
+                setDisplayName(e.target.value)
+              }
+              required
+              minLength={2}
+              className="w-full rounded-md border p-3"
+              placeholder="Your username"
+            />
+          </div>
         )}
+
+        <div>
+          <label htmlFor="email" className="mb-1 block">
+            Email
+          </label>
+
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+            className="w-full rounded-md border p-3"
+            placeholder="you@example.com"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="password" className="mb-1 block">
+            Password
+          </label>
+
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+            minLength={6}
+            className="w-full rounded-md border p-3"
+            placeholder="Your password"
+          />
+        </div>
+
+        {errorMessage && (
+          <p className="rounded-md bg-red-100 p-3 text-sm text-red-700">
+            {errorMessage}
+          </p>
+        )}
+
+        {successMessage && (
+          <p className="rounded-md bg-green-100 p-3 text-sm text-green-700">
+            {successMessage}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={loading}
+          className="w-full rounded-md bg-black p-3 text-white disabled:opacity-50"
+        >
+          {loading
+            ? "Please wait..."
+            : isSignUp
+              ? "Create account"
+              : "Sign in"}
+        </button>
+      </form>
+
+      <p className="mt-4 text-center text-sm">
+        {isSignUp
+          ? "Already have an account?"
+          : "Don't have an account?"}{" "}
+        <button
+          type="button"
+          onClick={() => {
+            setIsSignUp(!isSignUp);
+            setErrorMessage("");
+            setSuccessMessage("");
+          }}
+          className="font-semibold underline"
+        >
+          {isSignUp ? "Sign in" : "Create account"}
+        </button>
       </p>
-
-      {errorMessage && (
-        <p
-          role="alert"
-          className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-center text-sm text-red-700"
-        >
-          {errorMessage}
-        </p>
-      )}
-
-      {isSigningUp && (
-        <p
-          role="status"
-          className="rounded-lg border border-[#d7f36a] bg-[#f5f9e8] px-4 py-3 text-center text-sm text-[#46551b]"
-        >
-          Account created! Check your email to confirm your sign-up.
-        </p>
-      )}
-    </form>
+    </div>
   );
-};
-
-export default AuthForm;
+}

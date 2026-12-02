@@ -1,8 +1,13 @@
 import { createClient } from "@/lib/supabase/server";
 import { notFound } from "next/navigation";
 import { deletePhoto, addComment } from "../actions";
+import PhotoEditModal from "./PhotoEditModal";
 
-const Photopage = async ({ params }: { params: Promise<{ id: string }> }) => {
+export default async function PhotoPage({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}) {
   const { id } = await params;
 
   const supabase = await createClient();
@@ -21,127 +26,158 @@ const Photopage = async ({ params }: { params: Promise<{ id: string }> }) => {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const { data } = supabase.storage
+  const { data: imageData } = supabase.storage
     .from("photos")
-    .getPublicUrl(photo.storage_path, { download: true });
+    .getPublicUrl(photo.storage_path);
 
   const isOwner = user?.id === photo.user_id;
 
-  const { data: comments, error: commentError } = await supabase
+  const { data: commentsData, error: commentError } = await supabase
     .from("comments")
     .select("*")
     .eq("photo_id", photo.id)
     .order("created_at", { ascending: true });
 
   if (commentError) {
-    console.error("Error happend", commentError);
-    return;
+    console.error("Error loading comments:", commentError);
   }
 
+  const comments = commentsData ?? [];
+
+  const userIds = Array.from(
+    new Set([photo.user_id, ...comments.map((c) => c.user_id)]),
+  );
+
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select("id, display_name, show_name")
+    .in("id", userIds);
+
+  const nameById = new Map(
+    (profiles ?? []).map((p) => [
+      p.id,
+      p.show_name && p.display_name?.trim()
+        ? p.display_name
+        : "Community member",
+    ]),
+  );
+
+  const ownerName = nameById.get(photo.user_id) ?? "Community member";
+
   return (
-    <main className="mx-auto min-h-screen mt-10 max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-      <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(300px,0.8fr)]">
-        <div className="flex min-h-75 items-center justify-center overflow-hidden rounded-2xl p-3 sm:min-h-112.5">
+    <main className="mx-auto max-w-5xl px-4 py-8">
+      <div className="grid gap-8 md:grid-cols-2">
+        <div className="group relative">
           <img
-            src={data.publicUrl}
-            alt={photo.file_name}
-            className="block max-h-[75vh] max-w-full rounded-2xl object-contain"
+            src={imageData.publicUrl}
+            alt={photo.title || photo.file_name}
+            className="w-full rounded-xl object-contain"
           />
+
+          {isOwner && (
+            <PhotoEditModal
+              photoId={photo.id}
+              title={photo.title || photo.file_name}
+            />
+          )}
         </div>
 
-        <div className="flex min-w-0 flex-col gap-6">
-          <section className="border-b border-gray-200 pb-6">
-            <p className="mb-2 text-sm text-gray-500">Community photo</p>
+        <div className="space-y-4">
+          <h1 className="text-2xl font-semibold">
+            {photo.title || photo.file_name}
+          </h1>
 
-            <h1 className="wrap-break-word text-2xl font-semibold tracking-tight text-gray-900">
-              {photo.file_name}
-            </h1>
+          <p className="text-sm text-gray-500">Created by {ownerName}</p>
 
-            <div className="mt-5 flex flex-wrap items-center gap-3">
-              <a
-                href={data.publicUrl}
-                className="inline-flex items-center justify-center rounded-xl bg-black px-5 py-2.5 text-sm font-medium text-white transition hover:bg-gray-800"
+          {photo.content && (
+            <p className="text-gray-700">{photo.content}</p>
+          )}
+
+          <a
+            href={imageData.publicUrl}
+            download={photo.file_name}
+            className="inline-block rounded-lg border px-4 py-2 hover:bg-gray-100"
+          >
+            Download photo
+          </a>
+
+          {isOwner && (
+            <form action={deletePhoto.bind(null, photo.id)}>
+              <button
+                type="submit"
+                className="rounded-lg bg-red-600 px-4 py-2 text-white hover:bg-red-700"
               >
-                Download
-              </a>
-
-              {isOwner && (
-                <form action={deletePhoto.bind(null, photo.id)}>
-                  <button
-                    type="submit"
-                    className="rounded-xl border border-red-200 px-5 py-2.5 text-sm font-medium text-red-600 transition hover:bg-red-50"
-                  >
-                    Delete
-                  </button>
-                </form>
-              )}
-            </div>
-          </section>
-
-          <section className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-gray-900">Comments</h2>
-
-              <span className="rounded-full bg-gray-100 px-3 py-1 text-sm text-gray-600">
-                {comments.length}
-              </span>
-            </div>
-
-            {user ? (
-              <form action={addComment} className="flex flex-col gap-3">
-                <input type="hidden" name="photoId" value={photo.id} />
-
-                <textarea
-                  name="comment"
-                  placeholder="Write a comment..."
-                  required
-                  rows={3}
-                  className="w-full resize-y rounded-xl border border-gray-200 bg-white p-3 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-gray-400 focus:ring-2 focus:ring-gray-100"
-                />
-
-                <button
-                  type="submit"
-                  className="self-start rounded-xl bg-black px-5 py-2.5 text-sm font-medium text-white transition hover:bg-gray-800"
-                >
-                  Post Comment
-                </button>
-              </form>
-            ) : (
-              <p className="rounded-xl bg-gray-50 p-4 text-sm text-gray-500">
-                Log in to leave a comment.
-              </p>
-            )}
-
-            <div className="flex flex-col gap-3">
-              {comments.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-gray-200 p-5 text-center text-sm text-gray-500">
-                  No comments yet. Be the first to comment!
-                </p>
-              ) : (
-                comments.map((comment) => (
-                  <article
-                    key={comment.id}
-                    className="rounded-xl bg-gray-50 p-4"
-                  >
-                    <p className="whitespace-pre-wrap wrap-break-word text-sm leading-6 text-gray-800">
-                      {comment.comment}
-                    </p>
-
-                    <time
-                      dateTime={comment.created_at}
-                      className="mt-3 block text-xs text-gray-400"
-                    >
-                      {new Date(comment.created_at).toLocaleString()}
-                    </time>
-                  </article>
-                ))
-              )}
-            </div>
-          </section>
+                Delete photo
+              </button>
+            </form>
+          )}
         </div>
       </div>
+
+      <section className="mt-12 max-w-2xl">
+        <h2 className="mb-5 text-xl font-semibold">
+          Comments
+          <span className="ml-2 text-sm font-normal text-gray-500">
+            ({comments.length})
+          </span>
+        </h2>
+
+        {comments.length === 0 ? (
+          <p className="text-sm text-gray-500">
+            No comments yet. Be the first to say something.
+          </p>
+        ) : (
+          <ul className="divide-y divide-gray-200 rounded-xl border border-gray-200 bg-white">
+            {comments.map((comment) => (
+              <li key={comment.id} className="px-4 py-3">
+                <div className="mb-1 flex items-center justify-between gap-3">
+                  <span className="text-sm font-medium text-gray-900">
+                    {nameById.get(comment.user_id) ?? "Community member"}
+                  </span>
+                  <time
+                    dateTime={comment.created_at}
+                    className="text-xs text-gray-400"
+                  >
+                    {new Date(comment.created_at).toLocaleDateString("sv-SE")}
+                  </time>
+                </div>
+                <p className="whitespace-pre-wrap text-gray-700">
+                  {comment.comment}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {user ? (
+          <form action={addComment} className="mt-6 space-y-3">
+            <input type="hidden" name="photoId" value={photo.id} />
+
+            <label htmlFor="comment" className="sr-only">
+              Write a comment
+            </label>
+            <textarea
+              id="comment"
+              name="comment"
+              required
+              placeholder="Write a comment..."
+              rows={3}
+              className="w-full resize-y rounded-xl border border-gray-300 bg-white p-3 text-sm focus:border-black focus:outline-none focus:ring-1 focus:ring-black"
+            />
+
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                className="rounded-lg bg-black px-4 py-2 text-sm font-medium text-white hover:bg-gray-800"
+              >
+                Post comment
+              </button>
+            </div>
+          </form>
+        ) : (
+          <p className="mt-6 text-sm text-gray-500">Sign in to leave a comment.</p>
+        )}
+      </section>
     </main>
   );
-};
-
-export default Photopage;
+}
